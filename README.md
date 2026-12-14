@@ -1,50 +1,31 @@
-# Welcome to your Expo app 👋
+# CareNav
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A mobile app (Expo / React Native, also runs in the browser) to help people check their symptoms and find a hospital close to them. It's still early. Right now you can create an account, log in and see the home screen.
 
-## Get started
+## Running it
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+You need Node 20 or newer.
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Then press `a` for Android, `i` for iOS or `w` for the browser. You can also scan the QR code with Expo Go.
 
-## Learn more
+## How it's set up
 
-To learn more about developing your project with Expo, look at the following resources:
+- `app/index.tsx` is the login and sign up screen.
+- `app/(tabs)/` has the screens you see after logging in (home and account).
+- `contexts/AuthContext.tsx` keeps track of the logged in user. The tabs layout sends you back to the login screen if nobody is logged in.
+- `lib/auth.ts` has the Firebase calls (sign up, log in, reset password, log out).
+- `firebaseConfig.ts` connects to the Firebase project.
+- Colours are in `constants/theme.ts`.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+I used Firebase email/password auth. Make sure it's turned on in the Firebase console under Authentication.
 
-## Join the community
+## Notes
 
-Join our community of developers creating universal apps.
+The app does not replace a doctor. The emergency number shown in the app is 112.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+See `TODO.md` for what's left to do.

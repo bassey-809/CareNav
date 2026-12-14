@@ -1,50 +1,18 @@
 import {
-    createUserWithEmailAndPassword,
-    signInWithEmailAndPassword,
-    signOut,
-    User,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
 } from "firebase/auth";
 import { auth } from "../firebaseConfig";
 
-export const signUp = async (
-  email: string,
-  password: string,
-): Promise<User | null> => {
-  try {
-    const userCredential = await createUserWithEmailAndPassword(
-      auth,
-      email,
-      password,
-    );
-    return userCredential.user;
-  } catch (error) {
-    console.error("Sign up error:", error);
-    throw error;
-  }
-};
+export const signUp = (email: string, password: string) =>
+  createUserWithEmailAndPassword(auth, email, password);
 
-export const login = async (
-  email: string,
-  password: string,
-): Promise<User | null> => {
-  try {
-    const userCredential = await signInWithEmailAndPassword(
-      auth,
-      email,
-      password,
-    );
-    return userCredential.user;
-  } catch (error) {
-    console.error("Login error:", error);
-    throw error;
-  }
-};
+export const login = (email: string, password: string) =>
+  signInWithEmailAndPassword(auth, email, password);
 
-export const logout = async () => {
-  try {
-    await signOut(auth);
-  } catch (error) {
-    console.error("Logout error:", error);
-    throw error;
-  }
-};
+export const resetPassword = (email: string) =>
+  sendPasswordResetEmail(auth, email);
+
+export const logout = () => signOut(auth);

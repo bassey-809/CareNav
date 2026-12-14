@@ -1,571 +1,354 @@
-import { ThemedText } from "@/components/themed-text";
-import { auth } from "../firebaseConfig";
-import { ThemedView } from "@/components/themed-view";
-import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import { Redirect } from "expo-router";
+import { useState } from "react";
 import {
-  Alert,
-  ImageBackground,
-  Keyboard,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
+  Text,
   TextInput,
   View,
-  Text,
-  ActivityIndicator,
-  TouchableOpacity,
 } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
-import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-} from "firebase/auth";
-import { Ionicons } from "@expo/vector-icons";
+
+import { colors } from "@/constants/theme";
+import { useAuth } from "@/contexts/AuthContext";
+import { login, resetPassword, signUp } from "@/lib/auth";
+
+function getStrength(pwd: string) {
+  let score = 0;
+  if (pwd.length >= 8) score++;
+  if (/[A-Z]/.test(pwd)) score++;
+  if (/[a-z]/.test(pwd)) score++;
+  if (/[0-9]/.test(pwd)) score++;
+  if (/[^A-Za-z0-9]/.test(pwd)) score++;
+  return score;
+}
+
+function errorText(code: string) {
+  switch (code) {
+    case "auth/invalid-email":
+      return "That email address doesn't look right.";
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "Wrong email or password.";
+    case "auth/email-already-in-use":
+      return "There is already an account with this email.";
+    case "auth/weak-password":
+      return "Password is too weak.";
+    case "auth/too-many-requests":
+      return "Too many attempts. Wait a bit and try again.";
+    case "auth/network-request-failed":
+      return "No connection. Check your internet and try again.";
+    default:
+      return "Something went wrong. Please try again.";
+  }
+}
 
 export default function LoginScreen() {
-  const router = useRouter();
+  const { user, loading } = useAuth();
+  const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [isLogin, setIsLogin] = useState(true);
-  const [isLoading, setIsLoading] = useState(false);
-  
-  // State for showing/hiding password
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  
-  // Password strength state
-  const [passwordStrength, setPasswordStrength] = useState({
-    score: 0,
-    text: "",
-    color: "#ff4444",
-  });
+  const [confirm, setConfirm] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
 
-  const translateY = useSharedValue(-400);
+  if (loading) return null;
+  if (user) return <Redirect href="/(tabs)" />;
 
-  useEffect(() => {
-    translateY.value = withTiming(0, { duration: 800 });
-    
-    // Check if user is already logged in
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (user) {
-        console.log("User already logged in:", user.email);
-        router.replace("/(tabs)");
-      }
-    });
-    
-    return () => unsubscribe();
-  }, []);
+  const strength = getStrength(password);
+  let strengthLabel = "weak";
+  let strengthColor = colors.red;
+  if (strength >= 4) {
+    strengthLabel = "good";
+    strengthColor = colors.green;
+  } else if (strength === 3) {
+    strengthLabel = "okay";
+    strengthColor = "#9a6b12";
+  }
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  // Password strength checker function
-  const checkPasswordStrength = (pwd: string) => {
-    let score = 0;
-    let feedback = [];
-    
-    if (!pwd) {
-      setPasswordStrength({ score: 0, text: "", color: "#ff4444" });
-      return;
-    }
-    
-    // Length check
-    if (pwd.length >= 8) score++;
-    else if (pwd.length > 0) feedback.push("At least 8 characters");
-    
-    // Uppercase check
-    if (/[A-Z]/.test(pwd)) score++;
-    else if (pwd.length > 0) feedback.push("Uppercase letter");
-    
-    // Lowercase check
-    if (/[a-z]/.test(pwd)) score++;
-    else if (pwd.length > 0) feedback.push("Lowercase letter");
-    
-    // Number check
-    if (/[0-9]/.test(pwd)) score++;
-    else if (pwd.length > 0) feedback.push("Number");
-    
-    // Special character check
-    if (/[!@#$%^&*(),.?":{}|<>]/.test(pwd)) score++;
-    else if (pwd.length > 0) feedback.push("Special character (!@#$%^&*)");
-    
-    // Determine strength based on score
-    let strengthText = "";
-    let strengthColor = "";
-    
-    if (score <= 2 && pwd.length > 0) {
-      strengthText = `Weak - Needs: ${feedback.slice(0, 2).join(", ")}`;
-      strengthColor = "#ff4444"; // Red
-    } else if (score === 3) {
-      strengthText = "Medium - Could be stronger";
-      strengthColor = "#ffaa44"; // Yellow/Orange
-    } else if (score >= 4) {
-      strengthText = "Strong password!";
-      strengthColor = "#44ff44"; // Green
-    } else if (pwd.length === 0) {
-      strengthText = "";
-      strengthColor = "#ff4444";
-    }
-    
-    setPasswordStrength({
-      score: score,
-      text: strengthText,
-      color: strengthColor,
-    });
+  const switchMode = () => {
+    setIsLogin(!isLogin);
+    setPassword("");
+    setConfirm("");
+    setError("");
+    setInfo("");
   };
 
-  // Handle password change
-  const handlePasswordChange = (text: string) => {
-    setPassword(text);
+  const submit = async () => {
+    setError("");
+    setInfo("");
+
+    if (!email || !password) {
+      setError("Please enter your email and password.");
+      return;
+    }
     if (!isLogin) {
-      checkPasswordStrength(text);
-    }
-  };
-
-  // LOGIN FUNCTION
-  const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert("Error", "Please fill all fields");
-      return;
-    }
-    
-    setIsLoading(true);
-    
-    try {
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      console.log("Login successful:", userCredential.user.email);
-      Alert.alert("Success", "Logged in successfully!");
-      router.replace("/(tabs)");
-    } catch (error: any) {
-      console.log("Login error:", error.code);
-      let errorMessage = "Login failed";
-      switch (error.code) {
-        case 'auth/invalid-email':
-          errorMessage = "Invalid email format";
-          break;
-        case 'auth/user-not-found':
-          errorMessage = "No account found with this email";
-          break;
-        case 'auth/wrong-password':
-          errorMessage = "Wrong password";
-          break;
-        default:
-          errorMessage = error.message;
+      if (strength < 4) {
+        setError("Use at least 8 characters with upper and lower case letters, a number and a symbol.");
+        return;
       }
-      Alert.alert("Login Failed", errorMessage);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // SIGN UP FUNCTION
-  const handleSignUp = async () => {
-    if (!email || !password) {
-      Alert.alert("Error", "Please fill all fields");
-      return;
-    }
-    
-    if (password !== confirmPassword) {
-      Alert.alert("Error", "Passwords do not match");
-      return;
-    }
-    
-    if (passwordStrength.score < 4) {
-      Alert.alert("Error", "Please use a stronger password (uppercase, lowercase, numbers, special characters)");
-      return;
-    }
-    
-    setIsLoading(true);
-    
-    try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      console.log("Sign up successful:", userCredential.user.email);
-      Alert.alert("Success", "Account created successfully!");
-      router.replace("/(tabs)");
-    } catch (error: any) {
-      console.log("Sign up error:", error.code);
-      let errorMessage = "Sign up failed";
-      switch (error.code) {
-        case 'auth/email-already-in-use':
-          errorMessage = "Email already in use";
-          break;
-        case 'auth/invalid-email':
-          errorMessage = "Invalid email format";
-          break;
-        case 'auth/weak-password':
-          errorMessage = "Password is too weak";
-          break;
-        default:
-          errorMessage = error.message;
+      if (password !== confirm) {
+        setError("Passwords don't match.");
+        return;
       }
-      Alert.alert("Sign Up Failed", errorMessage);
-    } finally {
-      setIsLoading(false);
     }
+
+    setBusy(true);
+    try {
+      if (isLogin) {
+        await login(email.trim(), password);
+      } else {
+        await signUp(email.trim(), password);
+      }
+      // no navigation here, the Redirect above kicks in once AuthContext gets the user
+    } catch (e: any) {
+      setError(errorText(e.code));
+    }
+    setBusy(false);
   };
 
-  const handleSubmit = () => {
-    if (isLogin) {
-      handleLogin();
-    } else {
-      handleSignUp();
+  const forgot = async () => {
+    setError("");
+    setInfo("");
+    if (!email) {
+      setError("Type your email above first, then tap the link again.");
+      return;
+    }
+    try {
+      await resetPassword(email.trim());
+      // firebase doesn't tell us if the email exists (enumeration protection), so word it carefully
+      setInfo("If there is an account for " + email.trim() + ", a reset link is on its way.");
+    } catch (e: any) {
+      setError(errorText(e.code));
     }
   };
 
   return (
-    <ImageBackground
-      source={require("@/assets/images/pexels-tkirkgoz-16679950.jpg")}
-      style={styles.background}
-      resizeMode="cover"
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      <ScrollView
+        contentContainerStyle={styles.page}
+        keyboardShouldPersistTaps="handled"
       >
-        <Pressable style={styles.overlay} onPress={Keyboard.dismiss} />
-        <Animated.View style={[styles.formContainer, animatedStyle]}>
-          <View style={styles.glassCard}>
-            <ThemedText type="title" style={styles.title}>
-              Hospital Diagnosis App
-            </ThemedText>
-            
-            <ThemedText type="subtitle" style={styles.subtitle}>
-              {isLogin ? "Login to diagnose" : "Create a strong password"}
-            </ThemedText>
+        <View style={styles.wrap}>
+          <Text style={styles.brand}>CareNav</Text>
+          <Text style={styles.title}>
+            {isLogin ? "Log in" : "Create an account"}
+          </Text>
+          <Text style={styles.intro}>
+            Check your symptoms and find a hospital near you.
+          </Text>
 
-            {/* Email Input */}
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Email Address</Text>
+          <Text style={styles.label}>Email</Text>
+          <TextInput
+            style={styles.input}
+            value={email}
+            onChangeText={setEmail}
+            placeholder="you@example.com"
+            placeholderTextColor="#9aa29e"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            editable={!busy}
+          />
+
+          <View style={styles.labelRow}>
+            <Text style={styles.label}>Password</Text>
+            <Pressable onPress={() => setShowPwd(!showPwd)}>
+              <Text style={styles.small}>{showPwd ? "Hide" : "Show"}</Text>
+            </Pressable>
+          </View>
+          <TextInput
+            style={styles.input}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPwd}
+            autoCapitalize="none"
+            editable={!busy}
+            onSubmitEditing={isLogin ? submit : undefined}
+          />
+
+          {!isLogin && password.length > 0 && (
+            <Text style={[styles.hint, { color: strengthColor }]}>
+              Strength: {strengthLabel}
+            </Text>
+          )}
+
+          {!isLogin && (
+            <>
+              <Text style={styles.label}>Confirm password</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Enter your email"
-                placeholderTextColor="rgba(255,255,255,0.6)"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
+                value={confirm}
+                onChangeText={setConfirm}
+                secureTextEntry={!showPwd}
                 autoCapitalize="none"
-                editable={!isLoading}
+                editable={!busy}
               />
-            </View>
+            </>
+          )}
 
-            {/* Password Input with Strength Checker */}
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Password</Text>
-              <View style={styles.passwordWrapper}>
-                <TextInput
-                  style={styles.passwordInput}
-                  placeholder="Enter your password"
-                  placeholderTextColor="rgba(255,255,255,0.6)"
-                  value={password}
-                  onChangeText={handlePasswordChange}
-                  secureTextEntry={!showPassword}
-                  editable={!isLoading}
-                />
-                <TouchableOpacity
-                  style={styles.eyeIcon}
-                  onPress={() => setShowPassword(!showPassword)}
-                  disabled={isLoading}
-                >
-                  <Ionicons
-                    name={showPassword ? "eye" : "eye-off"}
-                    size={22}
-                    color="rgba(255, 255, 255, 0.7)"
-                  />
-                </TouchableOpacity>
-              </View>
-              
-              {/* Password Strength Indicator */}
-              {!isLogin && password.length > 0 && (
-                <View style={styles.strengthContainer}>
-                  <View style={styles.strengthBarContainer}>
-                    <View 
-                      style={[
-                        styles.strengthBar,
-                        { 
-                          width: `${(passwordStrength.score / 5) * 100}%`,
-                          backgroundColor: passwordStrength.color,
-                          opacity: passwordStrength.score > 0 ? 1 : 0.3,
-                        }
-                      ]} 
-                    />
-                  </View>
-                  <Text style={[styles.strengthText, { color: passwordStrength.color }]}>
-                    {passwordStrength.text}
-                  </Text>
-                  {passwordStrength.score < 4 && password.length > 0 && (
-                    <Text style={styles.passwordHint}>
-                      Password must have: uppercase, lowercase, number, special character (!@#$%^&*)
-                    </Text>
-                  )}
-                </View>
-              )}
-            </View>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {info ? <Text style={styles.info}>{info}</Text> : null}
 
-            {/* Confirm Password Input */}
-            {!isLogin && (
-              <View style={styles.inputContainer}>
-                <Text style={styles.label}>Confirm Password</Text>
-                <View style={styles.passwordWrapper}>
-                  <TextInput
-                    style={styles.passwordInput}
-                    placeholder="Confirm your password"
-                    placeholderTextColor="rgba(255,255,255,0.6)"
-                    value={confirmPassword}
-                    onChangeText={setConfirmPassword}
-                    secureTextEntry={!showConfirmPassword}
-                    editable={!isLoading}
-                  />
-                  <TouchableOpacity
-                    style={styles.eyeIcon}
-                    onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-                    disabled={isLoading}
-                  >
-                    <Ionicons
-                      name={showConfirmPassword ? "eye" : "eye-off"}
-                      size={22}
-                      color="rgba(255, 255, 255, 0.7)"
-                    />
-                  </TouchableOpacity>
-                </View>
-                {!isLogin && confirmPassword.length > 0 && password !== confirmPassword && (
-                  <Text style={styles.errorText}>Passwords do not match</Text>
-                )}
-              </View>
+          <Pressable
+            style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+            onPress={submit}
+            disabled={busy}
+          >
+            {busy ? (
+              <ActivityIndicator color={colors.white} />
+            ) : (
+              <Text style={styles.btnText}>
+                {isLogin ? "Log in" : "Sign up"}
+              </Text>
             )}
+          </Pressable>
 
-            {/* Forgot Password Link */}
-            {isLogin && (
-              <Pressable style={styles.forgotPassword}>
-                <Text style={styles.forgotPasswordText}>Forgot password?</Text>
-              </Pressable>
-            )}
-
-            {/* Submit Button */}
-            <Pressable
-              style={[
-                styles.button,
-                !isLogin && passwordStrength.score < 4 && password.length > 0 && styles.buttonDisabled
-              ]}
-              onPress={handleSubmit}
-              disabled={isLoading || (!isLogin && passwordStrength.score < 4 && password.length > 0)}
-            >
-              {isLoading ? (
-                <ActivityIndicator color="white" />
-              ) : (
-                <Text style={styles.buttonText}>
-                  {isLogin ? "Login" : "Sign Up"}
-                </Text>
-              )}
+          {isLogin && (
+            <Pressable onPress={forgot} style={styles.linkRow}>
+              <Text style={styles.link}>Forgot your password?</Text>
             </Pressable>
+          )}
 
-            {/* Toggle between Login and Sign Up */}
-            <Pressable
-              style={styles.toggleButton}
-              onPress={() => {
-                setIsLogin(!isLogin);
-                if (isLogin) {
-                  // Reset password fields when switching to signup
-                  setPassword("");
-                  setConfirmPassword("");
-                  setPasswordStrength({ score: 0, text: "", color: "#ff4444" });
-                }
-              }}
-              disabled={isLoading}
-            >
-              <Text style={styles.toggleText}>
-                {isLogin ? "Create new account" : "Already have an account? Login"}
+          <View style={styles.switchRow}>
+            <Text style={styles.muted}>
+              {isLogin ? "New here? " : "Already have an account? "}
+            </Text>
+            <Pressable onPress={switchMode}>
+              <Text style={styles.link}>
+                {isLogin ? "Create an account" : "Log in"}
               </Text>
             </Pressable>
-
-            {/* Info Box */}
-            <View style={styles.infoBox}>
-              <Text style={styles.infoText}>
-                AI-Powered Diagnosis • Medicine Locator • Find Nearby Pharmacies
-              </Text>
-            </View>
           </View>
-        </Animated.View>
-      </KeyboardAvoidingView>
-    </ImageBackground>
+        </View>
+
+        <Text style={styles.note}>
+          CareNav does not replace a doctor. In an emergency call 112.
+        </Text>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  background: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  overlay: {
-    flex: 1,
-  },
-  formContainer: {
-    paddingHorizontal: 20,
-    paddingBottom: 40,
-    marginTop: "auto",
-    marginBottom: 30,
-    alignItems: "center",
-  },
-  glassCard: {
-    width: "100%",
+  page: {
+    flexGrow: 1,
     padding: 24,
-    borderRadius: 28,
-    alignItems: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 10,
+    paddingTop: 72,
+    backgroundColor: colors.bg,
+  },
+  wrap: {
+    width: "100%",
+    maxWidth: 420,
+    alignSelf: "center",
+  },
+  brand: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: colors.green,
+    marginBottom: 28,
   },
   title: {
-    marginBottom: 8,
-    fontSize: 26,
-    fontWeight: "bold",
-    color: "#ffffff",
-    textAlign: "center",
+    fontSize: 28,
+    fontWeight: "700",
+    color: colors.text,
   },
-  subtitle: {
-    marginBottom: 32,
-    textAlign: "center",
-    fontSize: 16,
-    color: "rgba(255, 255, 255, 0.85)",
+  intro: {
+    fontSize: 15,
+    color: colors.muted,
+    marginTop: 6,
+    marginBottom: 28,
   },
-  inputContainer: {
-    width: "100%",
-    marginBottom: 18,
+  labelRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
   },
   label: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#ffffff",
-    marginBottom: 8,
-    marginLeft: 4,
+    color: colors.text,
+    marginBottom: 6,
+    marginTop: 14,
   },
-  input: {
-    width: "100%",
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
-    fontSize: 16,
-    color: "#ffffff",
-  },
-  passwordWrapper: {
-    position: "relative",
-    width: "100%",
-  },
-  passwordInput: {
-    width: "100%",
-    padding: 14,
-    paddingRight: 50,
-    borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
-    fontSize: 16,
-    color: "#ffffff",
-  },
-  eyeIcon: {
-    position: "absolute",
-    right: 14,
-    top: "50%",
-    transform: [{ translateY: -11 }],
-    padding: 4,
-  },
-  strengthContainer: {
-    marginTop: 8,
-    width: "100%",
-  },
-  strengthBarContainer: {
-    height: 4,
-    backgroundColor: "rgba(255,255,255,0.2)",
-    borderRadius: 2,
-    overflow: "hidden",
+  small: {
+    fontSize: 13,
+    color: colors.green,
     marginBottom: 6,
   },
-  strengthBar: {
-    height: "100%",
-    borderRadius: 2,
-    transition: "width 0.3s ease",
+  input: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 4,
+    backgroundColor: colors.white,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 16,
+    color: colors.text,
   },
-  strengthText: {
-    fontSize: 11,
-    marginBottom: 4,
-    fontWeight: "500",
-  },
-  passwordHint: {
-    fontSize: 10,
-    color: "rgba(255,255,255,0.6)",
-    marginTop: 4,
-  },
-  errorText: {
-    fontSize: 11,
-    color: "#ff4444",
-    marginTop: 4,
-    marginLeft: 4,
-  },
-  forgotPassword: {
-    alignSelf: "flex-end",
-    marginBottom: 20,
-    marginTop: -8,
-  },
-  forgotPasswordText: {
-    color: "#0a7ea4",
+  hint: {
     fontSize: 13,
-    fontWeight: "500",
+    marginTop: 6,
   },
-  button: {
-    width: "100%",
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: "#0a7ea4",
-    alignItems: "center",
-    marginTop: 10,
-    marginBottom: 16,
-  },
-  buttonDisabled: {
-    backgroundColor: "#666",
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: "white",
-    fontSize: 18,
-    fontWeight: "bold",
-  },
-  toggleButton: {
-    paddingVertical: 12,
-    marginBottom: 16,
-  },
-  toggleText: {
-    color: "#0a7ea4",
+  error: {
+    color: colors.red,
     fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  infoBox: {
     marginTop: 16,
-    padding: 12,
-    backgroundColor: "rgba(10,126,164,0.25)",
-    borderRadius: 12,
-    borderLeftWidth: 3,
-    borderLeftColor: "#0a7ea4",
   },
-  infoText: {
-    fontSize: 11,
-    color: "rgba(255, 255, 255, 0.8)",
+  info: {
+    color: colors.green,
+    fontSize: 14,
+    marginTop: 16,
+  },
+  btn: {
+    backgroundColor: colors.green,
+    borderRadius: 6,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginTop: 22,
+  },
+  btnPressed: {
+    backgroundColor: colors.greenDark,
+  },
+  btnText: {
+    color: colors.white,
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  linkRow: {
+    marginTop: 16,
+  },
+  link: {
+    color: colors.green,
+    fontSize: 14,
+    textDecorationLine: "underline",
+  },
+  switchRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginTop: 24,
+    paddingTop: 18,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  muted: {
+    color: colors.muted,
+    fontSize: 14,
+  },
+  note: {
+    marginTop: "auto",
+    paddingTop: 40,
+    fontSize: 12,
+    color: colors.muted,
     textAlign: "center",
   },
 });
